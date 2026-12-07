@@ -948,6 +948,17 @@
   .deck-img-tile .dit-img img + .dit-name { display: none; }
   .deck-img-tile .dit-lv { position: absolute; left: 3px; top: 3px; font-size: 8.5px; background: rgba(0,0,0,.65); color: #fff; border-radius: 3px; padding: 0 3px; }
   .deck-img-tile .dit-count { position: absolute; right: -4px; bottom: -5px; font-size: 11px; font-weight: 900; background: var(--accent); color: #06201c; border-radius: 9px; padding: 1px 6px; box-shadow: 0 0 0 2px var(--panel); }
+  .deck-cover-btn { margin-left: auto; padding: 3px 10px; border-radius: 6px; border: 1px solid rgba(255,213,74,.55); background: rgba(255,213,74,.08); color: #ffd54a; font-size: 12px; cursor: pointer; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deck-cover-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px; margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: #2a2510; border: 1px solid #ffd54a; color: #ffe9a0; font-size: 13px; }
+  .deck-cover-bar[hidden] { display: none; }
+  .deck-cover-bar .dcb-sp { margin-left: auto; }
+  .deck-cover-bar .dcb-ok { white-space: nowrap; flex: none; padding: 5px 14px; border-radius: 6px; border: 0; background: #ffd54a; color: #222; font-weight: 700; cursor: pointer; }
+  .deck-cover-bar .dcb-cancel { white-space: nowrap; flex: none; padding: 5px 10px; border-radius: 6px; border: 1px solid #888; background: transparent; color: #ccc; cursor: pointer; }
+  .deck-cover-star { position: absolute; right: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255,255,255,.45); background: rgba(0,0,0,.65); color: #aaa; font-size: 15px; line-height: 24px; text-align: center; z-index: 3; cursor: pointer; padding: 0; }
+  .deck-cover-star.on { color: #ffd54a; border-color: #ffd54a; box-shadow: 0 0 8px rgba(255,213,74,.55); }
+  .deck-img-tile.cover-on { outline: 3px solid #ffd54a; outline-offset: -1px; border-radius: 8px; }
+  .deck-list-item .deck-cover-star { position: static; flex: none; width: 24px; height: 24px; line-height: 22px; }
+  .deck-list-item.cover-on { border-color: #ffd54a; }
   .deck-img-tile .dit-pm { position: absolute; left: 3px; bottom: 3px; display: flex; gap: 3px; }
   .deck-img-tile .dit-pm button { width: 20px; height: 20px; padding: 0; font-size: 12px; line-height: 1; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.72); color: #fff; cursor: pointer; }
   .deck-img-tile .dit-pm button:hover { border-color: var(--accent); }
@@ -4027,7 +4038,7 @@
   <div class="brand">
     <span class="dot"></span>
     <h1 class="mono">DIGICA TOOL</h1>
-    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.43</span>
+    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.44</span>
   </div>
   <div class="status-readout mono">
     <span>DB: <span class="val" id="statDbCount">未取得</span></span>
@@ -4152,7 +4163,9 @@
           <div class="deck-section-title">
             <span>メイン</span>
             <span class="count mono" id="mainCountLabel">0 / 50</span>
+            <button type="button" class="deck-cover-btn" id="deckCoverBtn" title="デッキ一覧でカーソルを当てたときに出すカードを選びます">⭐ 代表カードを選ぶ</button>
           </div>
+          <div class="deck-cover-bar" id="deckCoverBar" hidden>⭐ 代表にするカードをタップ<span class="dcb-sp"></span><button type="button" class="dcb-ok" id="deckCoverOk">決定</button><button type="button" class="dcb-cancel" id="deckCoverCancel">やめる</button></div>
           <div class="deck-list" id="mainList"></div>
 
           <div class="deck-actions-row" id="deckActionsRow">
@@ -5314,11 +5327,17 @@
     return out;
   }
   let deckState = { id: null, eggs: {}, main: {} };
+  let deckCoverPick = null; // ⭐代表カードを選んでいる間だけ { sel: カード番号 | null }
 
   const deckHoverPreview = document.getElementById('deckHoverPreview');
   const deckHoverPreviewImg = document.getElementById('deckHoverPreviewImg');
 
   function getDeckRepresentativeImage(d) {
+    // 「⭐ 代表カード」を選んであれば、それを出す(デッキから抜いたときは今まで通りの選び方)
+    if (d.cover && [...(d.main || []), ...(d.eggs || [])].some(c => c.number === d.cover)) {
+      const cc = cardIndexByNumber.get(d.cover);
+      if (cc && cc.img) return cc.img;
+    }
     const mainEntries = (d.main || []).slice().sort((a, b) => a.number.localeCompare(b.number));
     const eggEntries = (d.eggs || []).slice().sort((a, b) => a.number.localeCompare(b.number));
     for (const c of [...mainEntries, ...eggEntries]) {
@@ -5468,8 +5487,8 @@
     entries.forEach(([number, count]) => {
       const card = cardIndexByNumber.get(number);
       const row = document.createElement('div');
-      row.className = 'deck-list-item';
-      row.innerHTML = `
+      row.className = 'deck-list-item' + (deckCoverPick && deckCoverPick.sel === number ? ' cover-on' : '');
+      row.innerHTML = (deckCoverPick ? `<button type="button" class="deck-cover-star${deckCoverPick.sel === number ? ' on' : ''}" title="代表カードにする">${deckCoverPick.sel === number ? '★' : '☆'}</button>` : '') + `
         <span class="dli-number mono">${escapeHtml(number)}</span>
         <span class="dli-name">${escapeHtml(card ? card.name : '(不明なカード)')}</span>
         <span class="dli-stepper">
@@ -5478,6 +5497,10 @@
           <button type="button" class="dli-plus">＋</button>
         </span>
       `;
+      if (deckCoverPick) {
+        row.querySelector('.dli-stepper').style.visibility = 'hidden';
+        row.addEventListener('click', () => { deckCoverPick.sel = number; renderDeckLists(); });
+      }
       row.querySelector('.dli-minus').addEventListener('click', () => {
         if (card) adjustDeckCount(card, -1);
         else adjustDeckCountByNumber(target, number, -1);
@@ -5486,7 +5509,7 @@
         if (card) adjustDeckCount(card, 1);
         else showToast('DBに存在しないカードのため追加できません', true);
       });
-      if (card) {
+      if (card && !deckCoverPick) {
         row.addEventListener('mouseenter', (e) => showCardHoverPreview(e, card));
         row.addEventListener('mousemove', (e) => positionDeckPreview(e));
         row.addEventListener('mouseleave', () => hideDeckPreview());
@@ -5513,11 +5536,18 @@
       t.className = 'deck-img-tile';
       const lab = card ? (card.category === 'digimon' || card.category === 'digi-egg' ? (card.level != null ? `Lv${card.level}` : '') : card.category === 'tamer' ? 'テイマー' : card.category === 'option' ? 'オプション' : '') : '?';
       t.innerHTML = `<div class="dit-img">${card && card.img ? `<img src="${escapeHtml(card.img)}" alt="${escapeHtml(card.name || '')}" loading="lazy" onerror="this.remove()">` : ''}<span class="dit-name">${escapeHtml(card ? card.name : number)}</span>${lab ? `<span class="dit-lv">${escapeHtml(lab)}</span>` : ''}<span class="dit-count mono">×${count}</span>${ro ? '' : '<span class="dit-pm"><button type="button" class="dit-minus" title="1枚減らす">−</button><button type="button" class="dit-plus" title="1枚増やす">＋</button></span>'}</div>`;
+      if (deckCoverPick) {
+        const on = deckCoverPick.sel === number;
+        t.classList.toggle('cover-on', on);
+        const pm = t.querySelector('.dit-pm'); if (pm) pm.remove();
+        t.querySelector('.dit-img').insertAdjacentHTML('beforeend', `<button type="button" class="deck-cover-star${on ? ' on' : ''}" title="代表カードにする">${on ? '★' : '☆'}</button>`);
+        t.querySelector('.dit-img').addEventListener('click', () => { deckCoverPick.sel = number; renderDeckLists(); });
+      } else
       t.querySelector('.dit-img').addEventListener('click', () => { if (card) openCardDetail(card); });
       const mi = t.querySelector('.dit-minus'), pl = t.querySelector('.dit-plus');
       if (mi) mi.addEventListener('click', (e) => { e.stopPropagation(); if (card) adjustDeckCount(card, -1); else adjustDeckCountByNumber(target, number, -1); });
       if (pl) pl.addEventListener('click', (e) => { e.stopPropagation(); if (card) adjustDeckCount(card, 1); else showToast('DBに存在しないカードのため追加できません', true); });
-      if (card) {
+      if (card && !deckCoverPick) {
         t.addEventListener('mouseenter', (e) => showCardHoverPreview(e, card));
         t.addEventListener('mousemove', (e) => positionDeckPreview(e));
         t.addEventListener('mouseleave', () => hideDeckPreview());
@@ -5550,7 +5580,39 @@
     deckValidation.textContent = msgs.join(' / ');
     updateDeckStatusHeader();
     if (typeof updateDeckActionsUi === 'function') updateDeckActionsUi();
+    updateDeckCoverUi();
   }
+  // ---------- ⭐ 代表カード(デッキ一覧でカーソルを当てたときに出すカード) ----------
+  // ボタンを押した間だけ各カードに☆が出て、タップで選び、「決定」で確定する(「やめる」で元のまま)。
+  function deckCoverInDeck(number) { return !!number && (deckState.main[number] > 0 || deckState.eggs[number] > 0); }
+  function updateDeckCoverUi() {
+    const btn = document.getElementById('deckCoverBtn'), bar = document.getElementById('deckCoverBar');
+    if (!btn || !bar) return;
+    const ro = typeof deckReadOnly === 'function' && deckReadOnly();
+    const empty = sumMap(deckState.main) + sumMap(deckState.eggs) === 0;
+    if (deckCoverPick && (ro || empty)) deckCoverPick = null;
+    bar.hidden = !deckCoverPick;
+    const cur = deckCoverInDeck(deckState.cover) ? cardIndexByNumber.get(deckState.cover) : null;
+    btn.style.display = deckCoverPick || ro || empty ? 'none' : '';
+    btn.textContent = cur ? `⭐ 代表：${cur.name}（変更）` : '⭐ 代表カードを選ぶ';
+  }
+  document.getElementById('deckCoverBtn').addEventListener('click', () => {
+    deckCoverPick = { sel: deckCoverInDeck(deckState.cover) ? deckState.cover : null };
+    hideDeckPreview();
+    renderDeckLists();
+  });
+  document.getElementById('deckCoverOk').addEventListener('click', () => {
+    if (!deckCoverPick) return;
+    const sel = deckCoverPick.sel;
+    deckCoverPick = null;
+    if (sel && sel !== deckState.cover) {
+      deckState.cover = sel;
+      const c = cardIndexByNumber.get(sel);
+      showToast(`代表カードを「${c ? c.name : sel}」にしました。保存すると一覧に反映されます`);
+    }
+    renderDeckLists();
+  });
+  document.getElementById('deckCoverCancel').addEventListener('click', () => { deckCoverPick = null; renderDeckLists(); });
 
   // ---------- デッキ一括インポート(カード番号+枚数のテキストを貼り付け) ----------
   // 「BT24-003 x4」「BT24-003　4枚」「BT24-003,4」等、行ごとに「カード番号」と
@@ -5886,6 +5948,7 @@
 
   newDeckBtn.addEventListener('click', () => {
     deckState = { id: null, eggs: {}, main: {}, src: null };
+    deckCoverPick = null;
     deckNameInput.value = '';
     deckValidation.textContent = '';
     renderDeckLists();
@@ -5902,7 +5965,9 @@
       author: found.author || '',
       eggs: Object.fromEntries((found.eggs || []).map(e => [e.number, e.count])),
       main: Object.fromEntries((found.main || []).map(e => [e.number, e.count])),
+      cover: found.cover || null,
     };
+    deckCoverPick = null;
     deckNameInput.value = found.name || '';
     renderDeckLists();
     renderMyDeckList();
@@ -5918,6 +5983,7 @@
       ...(d.author ? { author: d.author } : {}),
       updated: new Date().toISOString().slice(0, 10),
       eggs: d.eggs, main: d.main,
+      ...(d.cover && [...(d.main || []), ...(d.eggs || [])].some(c => c.number === d.cover) ? { cover: d.cover } : {}),
     };
   }
   // デッキを1つ書く。kind: 'shared' | 'user' | 'local'
@@ -5965,6 +6031,7 @@
         author: same ? (deckState.author || nick) : (nick || deckState.author || ''),
         eggs: Object.entries(deckState.eggs).map(([number, count]) => ({ number, count })),
         main: Object.entries(deckState.main).map(([number, count]) => ({ number, count })),
+        cover: deckState.cover || null,
       }, same ? deckState.id : newDeckId(kind));
       await writeDeck(kind, obj, kind === 'shared' ? 'デッキ保存(共有)' : 'デッキ保存(マイ)');
       const wasSrc = deckState.src;
@@ -5994,7 +6061,7 @@
     try {
       const kind = target === 'shared' ? 'shared' : mineKind();
       // 移動は同じidのまま運ぶ(開いていたら、そのまま新しい場所のデッキとして開き続ける)
-      const obj = deckObjFrom({ name: d.name, author: d.author || deckNickname() || '', eggs: d.eggs || [], main: d.main || [] }, move ? d.id : newDeckId(kind));
+      const obj = deckObjFrom({ name: d.name, author: d.author || deckNickname() || '', eggs: d.eggs || [], main: d.main || [], cover: d.cover || null }, move ? d.id : newDeckId(kind));
       await writeDeck(kind, obj, kind === 'shared' ? `デッキ${move ? '移動' : 'コピー'}(共有へ)` : `デッキ${move ? '移動' : 'コピー'}(マイへ)`);
       if (move) {
         if (d._src === 'local') saveLocalDecks(loadLocalDecks().filter(x => x.id !== d.id));
@@ -6177,7 +6244,7 @@
     diffTable.classList.remove('active');
     logEl.innerHTML = '';
     progressFill.style.width = '0%';
-    log(`DigiCA Tool build v0.99.43`);
+    log(`DigiCA Tool build v0.99.44`);
 
     try {
       log('heroi.cc の bulk-data 一覧を取得中...');

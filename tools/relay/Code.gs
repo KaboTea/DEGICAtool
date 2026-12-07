@@ -121,6 +121,9 @@ function cleanDeck_(d) {
   if (d.author) o.author = String(d.author).slice(0, 40);
   o.updated = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
   o.eggs = eggs; o.main = main;
+  // 代表カード(デッキ一覧でカーソルを当てたときに出すカード)。デッキに入っているカードのときだけ残す
+  const cover = String(d.cover || '');
+  if (cover && cover.length <= 24 && eggs.concat(main).some(x => x.number === cover)) o.cover = cover;
   return o;
 }
 
