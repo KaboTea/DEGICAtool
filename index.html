@@ -4038,7 +4038,7 @@
   <div class="brand">
     <span class="dot"></span>
     <h1 class="mono">DIGICA TOOL</h1>
-    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.49</span>
+    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.50</span>
   </div>
   <div class="status-readout mono">
     <span>DB: <span class="val" id="statDbCount">未取得</span></span>
@@ -6244,7 +6244,7 @@
     diffTable.classList.remove('active');
     logEl.innerHTML = '';
     progressFill.style.width = '0%';
-    log(`DigiCA Tool build v0.99.49`);
+    log(`DigiCA Tool build v0.99.50`);
 
     try {
       log('heroi.cc の bulk-data 一覧を取得中...');
@@ -7856,7 +7856,7 @@
     const t = engineStripNotes(text || '').replace(/(名称|特徴)に/g, '$1\u0001');
     const out = [];
     // 条件の中の「Lv.4以下の、「X」の記述がある〜」のような「の、」は条件の続きとして読む
-    const re = new RegExp(ZONE_GROUP + '、?((?:[^。、]|(?<=の)、)*?)(\\d+)枚(?:まで)?(?:ずつ)?を、?([^、。]*?)(登場|使用)(?:でき|させ|する)', 'g');
+    const re = new RegExp(ZONE_GROUP + '、?((?:[^。、]|(?<=の)、)*?)(\\d+)枚(?:まで)?(?:ずつ)?を、?([^、。]*?)(登場\\/使用|使用\\/登場|登場|使用)(?:でき|させ|する)', 'g');
     let m;
     while ((m = re.exec(t))) {
       if (/相手の?$|デジモン1体の$/.test(t.slice(Math.max(0, m.index - 8), m.index))) continue;
@@ -7868,7 +7868,7 @@
       else if ((x = /コスト(\d+)で/.exec(mid))) costRule = { type: 'fixed', n: parseInt(x[1], 10) };
       else if (/コストを支払って/.test(mid)) costRule = { type: 'normal' };
       // コストの書いていない「〜を登場できる」は、ふつうにコストを支払って登場する
-      else if (!mid.trim() && m[5] === '登場') costRule = { type: 'normal' };
+      else if (!mid.trim() && /登場/.test(m[5])) costRule = { type: 'normal' };
       if (!costRule) continue;
       // 「自分の表向きのセキュリティ1枚ごとに、この効果で支払う登場コスト-1」: 数に応じて減らす
       if (costRule.type === 'normal') {
@@ -7883,7 +7883,8 @@
       out.push({
         zones: zonesOfWord(m[1]),
         toRaising: /育成エリアに/.test(mid),
-        cond: cond.replace(/と(?=「|特|名)/g, '/'), verb: m[5], costRule,
+        // 「〜をコストを支払わず登場/使用できる」(BT25-073 ほか): デジモン/テイマーは登場、オプションは使用
+        cond: cond.replace(/と(?=「|特|名)/g, '/'), verb: /\//.test(m[5]) ? '登場/使用' : m[5], costRule,
         colorIgnored: /色条件を無視/.test(t.slice(Math.max(0, m.index - 40), m.index + m[0].length + 10)),
       });
     }
@@ -7940,7 +7941,8 @@
           zones.flatMap(z => listZoneCards(z, p, holderStack).map(x => (zones.length > 1 && !x.tag ? Object.assign(x, { tag: `[${ZONE_JA[x.zone] || ZONE_JA[z]}]` }) : x))).forEach(x => {
             const c = cardIndexByNumber.get(x.num);
             if (!c || c.category === 'digi-egg') return;
-            const canVerb = pz.verb === '使用' ? (c.category === 'option' || !!c.dual) : (c.category === 'digimon' || c.category === 'tamer');
+            const canUse = c.category === 'option' || !!c.dual, canPlay = (c.category === 'digimon' && !c.dual) || c.category === 'tamer';
+            const canVerb = pz.verb === '使用' ? canUse : pz.verb === '登場/使用' ? (canUse || canPlay) : (c.category === 'digimon' || c.category === 'tamer');
             if (!canVerb) return;
             const dup = sameNameOnField(e.ownerIndex, c, effectNoSameNameKinds(e.text));
             list.push(Object.assign(x, { idx: x.pos, card: c, ok: revealCondMatches(c, pz.cond) && !dup, tag: dup ? `${x.tag || ''}(同じ名称が場にいる)` : x.tag }));
@@ -7966,7 +7968,7 @@
           }
           openEffectEvolvePicker(`${ZONE_ICON[zone]}「${e.cardName}」の効果: ${zoneLabel}から${pz.verb}(${PLAY_RULE_LABEL(pz.costRule)})`, `条件: ${pz.cond}`, list,
             (pick) => appearFromHand(pick.pos, pick.num, centerPoint(), false, { costRule: rule, source: pick.zone === 'hand' ? 'hand' : pick.zone === 'trash' ? 'trash' : 'ref', ref: pick, colorIgnored: pz.colorIgnored, effectName: e.cardName, effectText: e.text, notByEffect: !!e.restReduction }),
-            pz.verb === '使用' ? '⚡使用' : '📥登場');
+            pz.verb === '使用' ? '⚡使用' : pz.verb === '登場/使用' ? '📥登場/⚡使用' : '📥登場');
         },
       });
     });
