@@ -4038,7 +4038,7 @@
   <div class="brand">
     <span class="dot"></span>
     <h1 class="mono">DIGICA TOOL</h1>
-    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.51</span>
+    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.52</span>
   </div>
   <div class="status-readout mono">
     <span>DB: <span class="val" id="statDbCount">未取得</span></span>
@@ -6244,7 +6244,7 @@
     diffTable.classList.remove('active');
     logEl.innerHTML = '';
     progressFill.style.width = '0%';
-    log(`DigiCA Tool build v0.99.51`);
+    log(`DigiCA Tool build v0.99.52`);
 
     try {
       log('heroi.cc の bulk-data 一覧を取得中...');
@@ -7886,6 +7886,9 @@
         // 「〜をコストを支払わず登場/使用できる」(BT25-073 ほか): デジモン/テイマーは登場、オプションは使用
         cond: cond.replace(/と(?=「|特|名)/g, '/'), verb: /\//.test(m[5]) ? '登場/使用' : m[5], costRule,
         colorIgnored: /色条件を無視/.test(t.slice(Math.max(0, m.index - 40), m.index + m[0].length + 10)),
+        // 「レスト状態のデジモン/テイマー1体ごとに、この効果の登場/使用コスト上限+1」(BT26-049): 条件のコストの数字を数に応じて増やす
+        raise: (() => { const rm = /(?:^|[。、])([^、。]{1,40}?)ごとに、この効果の(?:登場\/使用|使用\/登場|登場|使用)コスト(?:の)?上限\+(\d+)/.exec(t.slice(m.index + m[0].length));
+          return rm && /コスト\d+以下/.test(cond) ? { per: cleanPerPhrase(rm[1]), n: parseInt(rm[2], 10) } : null; })(),
       });
     }
     return out;
@@ -7921,13 +7924,14 @@
     // 「このデジモンの進化元から、Lv.3とLv.4のデジモンカード1枚ずつを登場」は🧩(1枚ずつを数える方)だけ出す
     const eachSrc = parseSourcePlays(e.text).some(x => x.who === 'self' && x.parts.length > 1);
     // 手札/トラッシュなど複数の場所から選べる効果も、ボタンは1つ。選ぶ画面に全部の場所のカードを並べる
-    [...parsePlayFromZone(e.text), ...parsePlayFromLink(e.text)].forEach(pz => {
+    [...parsePlayFromZone(e.text), ...parsePlayFromLink(e.text)].forEach(pz0 => {
+      let pz = pz0;
       const zones = pz.zones.filter(z => !(z === 'sources' && eachSrc));
       if (!zones.length) return;
       const zone = zones[0];
       const zoneLabel = zones.map(z => ZONE_JA[z]).join('/');
       out.push({
-        label: `${ZONE_ICON[zone]} ${zoneLabel}から${pz.toRaising ? '育成エリアに' : ''}${pz.verb}(${PLAY_RULE_LABEL(pz.costRule)})`,
+        label: `${ZONE_ICON[zone]} ${zoneLabel}から${pz.toRaising ? '育成エリアに' : ''}${pz.verb}(${PLAY_RULE_LABEL(pz.costRule)}${pz.raise ? `・${pz.raise.per}ごとに上限+${pz.raise.n}` : ''})`,
         run: () => {
           if (e.ownerIndex !== practiceState.viewingIndex) { showToast('この自動処理は、その効果を持つプレイヤーの視点に切り替えてから実行してください', true); return; }
           const p = practiceState.players[e.ownerIndex];
@@ -7936,6 +7940,15 @@
             const k = countPerUnit(rule.per, e.ownerIndex, holderStack, null);
             rule = k == null ? { type: 'normal' } : k > 0 ? { type: 'minus', n: rule.n * k } : { type: 'normal' };
             showToast(k == null ? `「${pz.costRule.per}」を数えられませんでした。コストは手で調整してください` : `${pz.costRule.per}が${k}なので、登場コスト-${pz.costRule.n * k}`);
+          }
+          pz = Object.assign({}, pz0);
+          if (pz.raise) {
+            const k = countPerUnit(pz.raise.per, e.ownerIndex, holderStack, null, e);
+            if (k == null) showToast(`「${pz.raise.per}」を数えられませんでした。上限は増やさずに選びます`, true);
+            else if (k > 0) {
+              pz.cond = pz.cond.replace(/コスト(\d+)以下/, (x, n) => `コスト${parseInt(n, 10) + pz.raise.n * k}以下`);
+              showToast(`${pz.raise.per.replace(/1(体|枚)$/, '')}が${k}${(/(体|枚)$/.exec(pz.raise.per) || ['', ''])[1]}なので、コスト上限+${pz.raise.n * k}(${(/[^、]*コスト\d+以下/.exec(pz.cond) || [''])[0]})`);
+            }
           }
           const list = [];
           zones.flatMap(z => listZoneCards(z, p, holderStack).map(x => (zones.length > 1 && !x.tag ? Object.assign(x, { tag: `[${ZONE_JA[x.zone] || ZONE_JA[z]}]` }) : x))).forEach(x => {
