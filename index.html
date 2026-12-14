@@ -4038,7 +4038,7 @@
   <div class="brand">
     <span class="dot"></span>
     <h1 class="mono">DIGICA TOOL</h1>
-    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.53</span>
+    <span class="mono" id="appVersion" style="font-size:10px;color:var(--text-dim);">v0.99.54</span>
   </div>
   <div class="status-readout mono">
     <span>DB: <span class="val" id="statDbCount">未取得</span></span>
@@ -6244,7 +6244,7 @@
     diffTable.classList.remove('active');
     logEl.innerHTML = '';
     progressFill.style.width = '0%';
-    log(`DigiCA Tool build v0.99.53`);
+    log(`DigiCA Tool build v0.99.54`);
 
     try {
       log('heroi.cc の bulk-data 一覧を取得中...');
@@ -9722,14 +9722,25 @@
   }
   // 効果の対象を選ぶとき、⛨耐性でその効果を受けないかを判定する。受けないなら理由(耐性名)を返す。
   // 耐性は相手の効果に対して働くものとして扱う(自分の効果は止めない)。action: {type, dest, amount}
-  function resistBlockReason(stack, action, effectOwnerIndex, sourceCardNumber) {
+  // 効果の出どころのカードの種類。デュアルカードのオプション側の効果は「オプションカードの効果」(4-5-6-3)
+  function effectSourceCategory(src, e) {
+    if (!src) return null;
+    if (src.dual && e) {
+      if (e.field === 'dual') return 'option';
+      const head = engineStripNotes(e.text || '').replace(/\s+/g, '').slice(0, 30);
+      if (head && engineStripNotes(src.dual.effect || '').replace(/\s+/g, '').includes(head)) return 'option';
+    }
+    return src.category;
+  }
+  function resistBlockReason(stack, action, effectOwnerIndex, sourceCardNumber, e) {
     if (!practiceState || !hasAnyResist(stack)) return null;
     const f = findStackOwnerAndZone(stack);
     if (!f || practiceState.players.indexOf(f.player) === effectOwnerIndex) return null;
     const keys = ['immuneOpp'];
     const src = cardIndexByNumber.get(sourceCardNumber);
-    if (src && src.category === 'digimon') keys.push('immuneOppDigimon');
-    if (src && src.category === 'option') keys.push('immuneOppOption');
+    const cat = effectSourceCategory(src, e);
+    if (cat === 'digimon') keys.push('immuneOppDigimon');
+    if (cat === 'option') keys.push('immuneOppOption');
     const a = action || {};
     if (a.type === 'destroy') keys.push('noDestroyByEffect', 'noNonBattleDestroy');
     if (a.type === 'move' && ['hand', 'deckTop', 'deckBottom'].includes(a.dest)) keys.push('noReturn');
@@ -9741,7 +9752,7 @@
   // 候補を「耐性で外れるもの」と「そのまま選べるもの」に分ける
   function splitByResist(cands, action, e) {
     const ok = [], blocked = [];
-    cands.forEach(st => { const r = resistBlockReason(st, action, e.ownerIndex, e.cardNumber); if (r) blocked.push({ st, r }); else ok.push(st); });
+    cands.forEach(st => { const r = resistBlockReason(st, action, e.ownerIndex, e.cardNumber, e); if (r) blocked.push({ st, r }); else ok.push(st); });
     return { ok, blocked, note: blocked.length ? `⛨ 耐性で対象から外しました: ${blocked.map(b => `${stackLabel(b.st)}(${b.r})`).join('、')}` : '' };
   }
   // 相手のカードを手で操作するとき、関係する耐性があれば「それでも実行するか」を確認する
@@ -13254,7 +13265,7 @@
     if (!targets.length) return;
     // ⛨「相手の効果を受けない」等を持つものは、選べても効果の影響を受けない(15-15-5-1/15-15-5-3)
     if (e && practiceState) {
-      const blocked = targets.map(st => ({ st, r: resistBlockReason(st, ta.action, e.ownerIndex, e.cardNumber) })).filter(x => x.r);
+      const blocked = targets.map(st => ({ st, r: resistBlockReason(st, ta.action, e.ownerIndex, e.cardNumber, e) })).filter(x => x.r);
       if (blocked.length) {
         showToast(`⛨ ${blocked.map(b => `「${stackLabel(b.st)}」(${b.r})`).join('、')}は効果を受けません`);
         targets = targets.filter(st => !blocked.some(b => b.st === st));
@@ -13726,7 +13737,7 @@
           const apply = (targets0) => {
             if (!targets0.length) { showToast('対象にできるデジモンがいません', true); return; }
             // ⛨ 相手の効果を受けないものには付与しない(15-15-5-4)
-            const blocked = targets0.filter(st => resistBlockReason(st, { type: 'grant', amount: g.dp }, e.ownerIndex, e.cardNumber));
+            const blocked = targets0.filter(st => resistBlockReason(st, { type: 'grant', amount: g.dp }, e.ownerIndex, e.cardNumber, e));
             if (blocked.length) showToast(`⛨ ${blocked.map(st => `「${stackLabel(st)}」`).join('、')}は効果を受けません`);
             const targets = targets0.filter(st => !blocked.includes(st));
             if (!targets.length) { renderPracticeBoard(); renderEffectPanel(); return; }
@@ -15704,7 +15715,7 @@
         if (!cands.length) { showToast('重ねられているカードを持つ相手のデジモンがいません', true); return; }
         startFieldPick({ title: `🎯 重ねられているカードを上から${n}枚${destJa}する相手のデジモンをタップ(${cnt}体まで)`, candidates: cands, extra: [], max: cnt, upTo: true,
           onDone: (sel) => {
-            const ok = sel.filter(st => !resistBlockReason(st, { type: 'pile' }, pi, e.cardNumber));
+            const ok = sel.filter(st => !resistBlockReason(st, { type: 'pile' }, pi, e.cardNumber, e));
             if (ok.length < sel.length) showToast('⛨ 耐性を持つデジモンは効果を受けません');
             if (!ok.length) return;
             snapshotPracticeState();
